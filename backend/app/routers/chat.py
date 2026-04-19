@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import List, Optional, Tuple
+from typing import List
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, and_, desc
+from sqlalchemy import or_, and_, desc, func
 
 from ..db import get_db
 from .. import models, schemas
@@ -29,14 +29,74 @@ def get_or_create_conversation(db: Session, user_a_id: int, user_b_id: int) -> m
     return conv
 
 
-@router.get("/conversations", response_model=List[schemas.ConversationPublic])
+@router.get("/conversations", response_model=List[schemas.ConversationInbox])
 def list_conversations(db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
-    return (
+    convs = (
         db.query(models.Conversation)
         .filter(or_(models.Conversation.user_one_id == user.id, models.Conversation.user_two_id == user.id))
         .order_by(desc(models.Conversation.created_at))
         .all()
     )
+    out: list[schemas.ConversationInbox] = []
+    for c in convs:
+        other_id = c.user_two_id if c.user_one_id == user.id else c.user_one_id
+        other = db.query(models.User).filter(models.User.id == other_id).first()
+        last_msg = (
+            db.query(models.Message)
+            .filter(models.Message.conversation_id == c.id)
+            .order_by(desc(models.Message.created_at))
+            .first()
+        )
+        unread = (
+            db.query(func.count(models.Message.id))
+            .filter(
+                models.Message.conversation_id == c.id,
+                models.Message.recipient_id == user.id,
+                models.Message.read_at.is_(None),
+            )
+            .scalar()
+        ) or 0
+        preview = (last_msg.text[:160] + "…") if last_msg and len(last_msg.text) > 160 else (last_msg.text if last_msg else None)
+        out.append(
+            schemas.ConversationInbox(
+                id=c.id,
+                user_one_id=c.user_one_id,
+                user_two_id=c.user_two_id,
+                created_at=c.created_at,
+                other_user_id=other_id,
+                other_display_name=other.display_name if other else None,
+                last_message_preview=preview,
+                last_message_at=last_msg.created_at if last_msg else None,
+                unread_count=int(unread),
+            )
+        )
+    out.sort(key=lambda row: (row.last_message_at or row.created_at), reverse=True)
+    return out
+
+
+@router.post("/conversations/{conversation_id}/read")
+def mark_conversation_read(
+    conversation_id: int,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    conv = db.query(models.Conversation).filter(models.Conversation.id == conversation_id).first()
+    if not conv or (user.id not in [conv.user_one_id, conv.user_two_id]):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    now = datetime.utcnow()
+    unread_msgs = (
+        db.query(models.Message)
+        .filter(
+            models.Message.conversation_id == conversation_id,
+            models.Message.recipient_id == user.id,
+            models.Message.read_at.is_(None),
+        )
+        .all()
+    )
+    for m in unread_msgs:
+        m.read_at = now
+    db.commit()
+    return {"ok": True, "marked": len(unread_msgs)}
 
 
 @router.get("/messages/{conversation_id}", response_model=List[schemas.MessagePublic])

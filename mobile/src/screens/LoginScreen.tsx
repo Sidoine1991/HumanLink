@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,8 @@ import {
   ScrollView,
   Image,
   Dimensions,
+  Animated,
+  TouchableOpacity,
 } from 'react-native';
 import { useApi } from '../api';
 import { setToken as storageSetToken } from '../utils/storage';
@@ -30,6 +32,38 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  
+  // Animations
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useRef(new Animated.Value(50)).current;
+  const logoAnim = useRef(new Animated.Value(0)).current;
+  const formAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    // Démarrer les animations d'entrée
+    Animated.sequence([
+      Animated.timing(logoAnim, {
+        toValue: 1,
+        duration: 600,
+        useNativeDriver: true,
+      }),
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 800,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 600,
+        useNativeDriver: true,
+      }),
+      Animated.timing(formAnim, {
+        toValue: 1,
+        duration: 500,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [logoAnim, fadeAnim, slideAnim, formAnim]);
 
   const handleLogin = async () => {
     if (!email.trim() || !password.trim()) {
@@ -74,78 +108,139 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
         showsVerticalScrollIndicator={false}
         style={{ flex: 1, width: '100%' }}
       >
-        {/* Header avec logo et illustration */}
-        <View style={styles.header}>
+        {/* Header animé avec logo et illustration */}
+        <Animated.View 
+          style={[
+            styles.header,
+            {
+              opacity: logoAnim,
+              transform: [
+                { translateY: slideAnim },
+                { scale: logoAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.8, 1]
+                })}
+              ]
+            }
+          ]}
+        >
           <View style={styles.logoContainer}>
-            <View style={styles.logoCircle}>
+            <Animated.View 
+              style={[
+                styles.logoCircle,
+                {
+                  transform: [{
+                    scale: logoAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.5, 1]
+                    })
+                  }]
+                }
+              ]}
+            >
               <Text style={styles.logoEmoji}>🤝</Text>
-            </View>
+            </Animated.View>
             <Logo size="large" showEmoji={false} />
           </View>
-          <Text style={styles.tagline}>Connecter les cœurs, unifier les esprits</Text>
-        </View>
+          <Animated.Text 
+            style={[
+              styles.tagline,
+              {
+                opacity: fadeAnim,
+                transform: [{ translateY: slideAnim }]
+              }
+            ]}
+          >
+            Connecter les cœurs, unifier les esprits
+          </Animated.Text>
+        </Animated.View>
 
-        {/* Formulaire de connexion */}
-        <Card style={styles.card} elevated>
-          <Text style={styles.cardTitle}>Connexion</Text>
-          <Text style={styles.cardSubtitle}>Bienvenue de retour !</Text>
-
-          <Input
-            label="Adresse email"
-            placeholder="votre@email.com"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            autoComplete="email"
-            leftIcon={<Text style={styles.icon}>📧</Text>}
-          />
-
-          <Input
-            label="Mot de passe"
-            placeholder="••••••••"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry={!showPassword}
-            autoCapitalize="none"
-            leftIcon={<Text style={styles.icon}>🔒</Text>}
-            rightIcon={
-              <Text style={styles.icon} onPress={() => setShowPassword(!showPassword)}>
-                {showPassword ? '👁️' : '👁️‍🗨️'}
-              </Text>
+        {/* Formulaire de connexion animé */}
+        <Animated.View 
+          style={[
+            styles.cardContainer,
+            {
+              opacity: formAnim,
+              transform: [{ 
+                translateY: formAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [30, 0]
+                })
+              }]
             }
-          />
+          ]}
+        >
+          <Card style={styles.card} elevated>
+            <Text style={styles.cardTitle}>Connexion</Text>
+            <Text style={styles.cardSubtitle}>Bienvenue de retour !</Text>
 
-          <Button
-            title="Se connecter"
-            onPress={handleLogin}
-            loading={loading}
-            fullWidth
-            size="large"
-            style={styles.loginButton}
-          />
+            <Input
+              label="Adresse email"
+              placeholder="votre@email.com"
+              value={email}
+              onChangeText={setEmail}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              autoComplete="email"
+              leftIcon={<Text style={styles.icon}>📧</Text>}
+            />
 
-          <View style={styles.divider}>
-            <View style={styles.dividerLine} />
-            <Text style={styles.dividerText}>ou</Text>
-            <View style={styles.dividerLine} />
-          </View>
+            <Input
+              label="Mot de passe"
+              placeholder="••••••••"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              leftIcon={<Text style={styles.icon}>🔒</Text>}
+              rightIcon={
+                <Text style={styles.icon} onPress={() => setShowPassword(!showPassword)}>
+                  {showPassword ? '👁️' : '👁️‍🗨️'}
+                </Text>
+              }
+            />
 
-          <Button
-            title="Créer un compte"
-            onPress={() => navigation.navigate('Register')}
-            variant="outline"
-            fullWidth
-            size="large"
-          />
-        </Card>
+            <View style={styles.buttonContainer}>
+              <Button
+                title="Se connecter"
+                onPress={handleLogin}
+                loading={loading}
+                fullWidth
+                size="large"
+                style={styles.loginButton}
+              />
+            </View>
 
-        {/* Footer avec informations */}
-        <View style={styles.footer}>
+            <View style={styles.divider}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>ou</Text>
+              <View style={styles.dividerLine} />
+            </View>
+
+            <TouchableOpacity
+              style={styles.outlineButton}
+              onPress={() => navigation.navigate('Register')}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.outlineButtonText}>Créer un compte</Text>
+            </TouchableOpacity>
+          </Card>
+        </Animated.View>
+
+        {/* Footer animé */}
+        <Animated.View 
+          style={[
+            styles.footer,
+            {
+              opacity: formAnim,
+              transform: [{ translateY: slideAnim }]
+            }
+          ]}
+        >
           <Text style={styles.footerText}>
             En vous connectant, vous acceptez nos conditions d'utilisation et notre politique de confidentialité
           </Text>
-        </View>
+        </Animated.View>
       </ScrollView>
     </View>
   );
@@ -154,7 +249,7 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.bg,
+    backgroundColor: '#E8F4FD', // Bleu ciel très doux
     minHeight: '100%',
     width: '100%',
   },
@@ -162,6 +257,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     padding: spacing.lg,
     paddingTop: spacing.xl * 2,
+    paddingBottom: spacing.xl * 2,
   },
   header: {
     alignItems: 'center',
@@ -191,6 +287,9 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
     marginTop: spacing.sm,
   },
+  cardContainer: {
+    marginBottom: spacing.lg,
+  },
   card: {
     marginBottom: spacing.lg,
   },
@@ -207,8 +306,19 @@ const styles = StyleSheet.create({
   icon: {
     fontSize: 20,
   },
-  loginButton: {
+  buttonContainer: {
     marginTop: spacing.md,
+    marginBottom: spacing.sm,
+    width: '100%',
+    minHeight: 56, // Hauteur minimale pour le conteneur
+    zIndex: 10, // Assure que le bouton est au-dessus
+    position: 'relative', // Position relative pour le z-index
+  },
+  loginButton: {
+    width: '100%',
+    minHeight: 56, // Hauteur minimale explicite
+    // Ne pas écraser backgroundColor ici, laisser le variant primary le gérer
+    zIndex: 10, // Assure que le bouton est au-dessus
   },
   divider: {
     flexDirection: 'row',
@@ -234,5 +344,22 @@ const styles = StyleSheet.create({
     color: colors.textTertiary,
     textAlign: 'center',
     lineHeight: 18,
+  },
+  outlineButton: {
+    backgroundColor: 'transparent',
+    borderRadius: 12,
+    padding: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#2563EB',
+    minHeight: 56,
+    width: '100%',
+  },
+  outlineButtonText: {
+    color: '#2563EB',
+    fontSize: 16,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });

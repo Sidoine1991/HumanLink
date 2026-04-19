@@ -6,9 +6,8 @@ import {
   FlatList,
   TouchableOpacity,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { colors, spacing, radius, typography, shadows } from '../ui/theme';
-import Card from '../components/Card';
 import BottomTabNavigator from '../components/BottomTabNavigator';
 import { useApi } from '../api';
 
@@ -27,11 +26,7 @@ export default function NotificationsScreen() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const { client } = useApi();
 
-  useEffect(() => {
-    void loadNotifications();
-  }, []);
-
-  const loadNotifications = async () => {
+  const loadNotifications = React.useCallback(async () => {
     try {
       const res = await client.get('/notifications');
       const data = res.data as any[];
@@ -49,7 +44,17 @@ export default function NotificationsScreen() {
       console.error('Erreur de chargement des notifications', e);
       setNotifications([]);
     }
-  };
+  }, [client]);
+
+  useEffect(() => {
+    void loadNotifications();
+  }, [loadNotifications]);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      void loadNotifications();
+    }, [loadNotifications]),
+  );
 
   const markAsRead = async (id: string) => {
     try {
@@ -92,10 +97,13 @@ export default function NotificationsScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.title}>Notifications</Text>
+        <View style={styles.headerTextBlock}>
+          <Text style={styles.title}>Notifications</Text>
+          <Text style={styles.subtitle}>Messages, rappels et alertes</Text>
+        </View>
         {unreadCount > 0 && (
           <View style={styles.badge}>
-            <Text style={styles.badgeText}>{unreadCount}</Text>
+            <Text style={styles.badgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
           </View>
         )}
       </View>
@@ -105,13 +113,37 @@ export default function NotificationsScreen() {
         keyExtractor={(item) => item.id}
         renderItem={renderNotification}
         contentContainerStyle={styles.listContent}
+        ListHeaderComponent={
+          unreadCount > 0 ? (
+            <TouchableOpacity
+              style={styles.markAllRow}
+              onPress={async () => {
+                const unread = notifications.filter((n) => !n.read);
+                try {
+                  await Promise.all(unread.map((n) => client.post(`/notifications/${n.id}/read`)));
+                  setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+                } catch (e) {
+                  console.error(e);
+                }
+              }}
+            >
+              <Text style={styles.markAllText}>Tout marquer comme lu</Text>
+            </TouchableOpacity>
+          ) : null
+        }
         ListEmptyComponent={
           <View style={styles.emptyState}>
             <Text style={styles.emptyEmoji}>🔔</Text>
             <Text style={styles.emptyText}>Aucune notification</Text>
             <Text style={styles.emptySubtext}>
-              Vous serez notifié des nouvelles activités
+              Les nouveaux messages et rappels apparaîtront ici. Explorez la communauté pour commencer.
             </Text>
+            <TouchableOpacity style={styles.emptyCta} onPress={() => navigation.navigate('Chat')} activeOpacity={0.85}>
+              <Text style={styles.emptyCtaText}>Ouvrir la messagerie</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.emptyCtaOutline} onPress={() => navigation.navigate('Suggestions')} activeOpacity={0.85}>
+              <Text style={styles.emptyCtaOutlineText}>Découvrir des personnes</Text>
+            </TouchableOpacity>
           </View>
         }
       />
@@ -127,17 +159,35 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     padding: spacing.lg,
     paddingTop: spacing.xl,
     backgroundColor: colors.card,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
+  headerTextBlock: {
+    flex: 1,
+    paddingRight: spacing.sm,
+  },
   title: {
     ...typography.h2,
     color: colors.text,
-    flex: 1,
+  },
+  subtitle: {
+    ...typography.body,
+    color: colors.textSecondary,
+    marginTop: spacing.xs,
+  },
+  markAllRow: {
+    alignSelf: 'flex-end',
+    marginBottom: spacing.md,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+  },
+  markAllText: {
+    ...typography.bodyBold,
+    color: colors.primary,
   },
   badge: {
     width: 24,
@@ -154,6 +204,8 @@ const styles = StyleSheet.create({
   },
   listContent: {
     padding: spacing.md,
+    paddingBottom: 100,
+    flexGrow: 1,
   },
   notificationItem: {
     flexDirection: 'row',
@@ -224,6 +276,34 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     textAlign: 'center',
     paddingHorizontal: spacing.xl,
+    marginBottom: spacing.lg,
+    lineHeight: 22,
+  },
+  emptyCta: {
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xl,
+    minWidth: '88%',
+    alignItems: 'center',
+    marginBottom: spacing.sm,
+  },
+  emptyCtaText: {
+    ...typography.bodyBold,
+    color: colors.textInverse,
+  },
+  emptyCtaOutline: {
+    borderWidth: 2,
+    borderColor: colors.primary,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xl,
+    minWidth: '88%',
+    alignItems: 'center',
+  },
+  emptyCtaOutlineText: {
+    ...typography.bodyBold,
+    color: colors.primary,
   },
 });
 

@@ -5,7 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { NavigationContainer, CommonActions } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { View, Text } from 'react-native';
+import { View, Text, Platform } from 'react-native';
 import { getToken as storageGetToken } from './src/utils/storage';
 
 import LoginScreen from './src/screens/LoginScreen';
@@ -20,6 +20,7 @@ import ProfileScreen from './src/screens/ProfileScreen';
 import ChatScreen from './src/screens/ChatScreen';
 import FeedScreen from './src/screens/FeedScreen';
 import NotificationsScreen from './src/screens/NotificationsScreen';
+import SurvivalScreen from './src/screens/SurvivalScreen';
 import { ApiProvider } from './src/api';
 
 const Stack = createNativeStackNavigator();
@@ -41,7 +42,51 @@ export default function App() {
         
         const t = await Promise.race([tokenPromise, timeoutPromise]) as string | null;
         console.log('✅ Token récupéré:', t ? 'Oui' : 'Non');
-        setToken(t);
+        
+        // Si un token existe, vérifier s'il est valide
+        if (t) {
+          console.log('🔍 Vérification de la validité du token...');
+          try {
+            // Créer un client axios temporaire pour vérifier le token
+            const axios = require('axios');
+            let baseURL = 'http://localhost:8000';
+            if (Platform.OS === 'web' && typeof (global as any).window !== 'undefined') {
+              const window = (global as any).window;
+              if (window.location.hostname === 'localhost' && 
+                  (window.location.port === '3000' || window.location.port === '')) {
+                baseURL = '';
+              }
+            }
+            
+            const response = await axios.get(`${baseURL}/auth/me`, {
+              headers: { Authorization: `Bearer ${t}` },
+              timeout: 5000, // 5 secondes de timeout
+            });
+            
+            if (response.status === 200) {
+              console.log('✅ Token valide, utilisateur connecté:', response.data.email);
+              setToken(t);
+            } else {
+              console.warn('⚠️ Token invalide, déconnexion...');
+              setToken(null);
+            }
+          } catch (verifyError: any) {
+            console.warn('⚠️ Erreur lors de la vérification du token:', verifyError.message);
+            // Si le token est invalide (401) ou expiré, le supprimer
+            if (verifyError.response?.status === 401 || verifyError.response?.status === 403) {
+              console.log('🔓 Token invalide ou expiré, déconnexion...');
+              const { setToken: storageSetToken } = require('./src/utils/storage');
+              await storageSetToken(null);
+              setToken(null);
+            } else {
+              // Pour les autres erreurs (réseau, etc.), garder le token mais afficher un avertissement
+              console.warn('⚠️ Impossible de vérifier le token (erreur réseau?), on garde le token pour l\'instant');
+              setToken(t);
+            }
+          }
+        } else {
+          setToken(null);
+        }
       } catch (e) {
         console.error('❌ Erreur storageGetToken', e);
         setToken(null);
@@ -81,6 +126,26 @@ export default function App() {
               CommonActions.reset({
                 index: 0,
                 routes: [{ name: 'Home' }],
+              })
+            );
+          }
+        }
+      }, 100);
+    }
+  }, [token, bootstrapped]);
+
+  // Naviguer vers Login quand le token devient null (déconnexion)
+  useEffect(() => {
+    if (!token && navigationRef.current && bootstrapped) {
+      setTimeout(() => {
+        if (navigationRef.current) {
+          const currentRoute = navigationRef.current.getCurrentRoute();
+          if (currentRoute?.name !== 'Login') {
+            console.log('🔄 Token supprimé, navigation vers Login...');
+            navigationRef.current.dispatch(
+              CommonActions.reset({
+                index: 0,
+                routes: [{ name: 'Login' }],
               })
             );
           }
@@ -171,6 +236,7 @@ export default function App() {
                   <Stack.Screen name="Chat" component={ChatScreen} />
                   <Stack.Screen name="Feed" component={FeedScreen} />
                   <Stack.Screen name="Notifications" component={NotificationsScreen} />
+                  <Stack.Screen name="Survival" component={SurvivalScreen} />
                 </>
               ) : (
                 <>

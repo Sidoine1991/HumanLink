@@ -7,6 +7,9 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  Animated,
 } from 'react-native';
 import { Alert } from 'react-native';
 import { useApi } from '../api';
@@ -28,6 +31,11 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const inputRefs = useRef<(TextInput | null)[]>([]);
+  
+  // Animations
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useRef(new Animated.Value(50)).current;
+  const scaleAnim = useRef(new Animated.Value(0.8)).current;
 
   useEffect(() => {
     console.log('VerifyEmailScreen - Email reçu:', email);
@@ -39,14 +47,35 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
       );
       return;
     }
+    
+    // Démarrer les animations d'entrée
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 800,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 600,
+        useNativeDriver: true,
+      }),
+      Animated.timing(scaleAnim, {
+        toValue: 1,
+        duration: 500,
+        useNativeDriver: true,
+      }),
+    ]).start();
+    
     // Focus automatique sur le premier champ après un court délai
-    // pour s'assurer que l'écran est complètement monté
     const focusTimer = setTimeout(() => {
       inputRefs.current[0]?.focus();
     }, 100);
     
-    return () => clearTimeout(focusTimer);
-  }, [email, navigation]);
+    return () => {
+      clearTimeout(focusTimer);
+    };
+  }, [email, navigation, fadeAnim, slideAnim, scaleAnim]);
 
   const handleCodeChange = (text: string, index: number) => {
     const numericText = text.replace(/[^0-9]/g, '');
@@ -177,10 +206,21 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.header}>
-          <View style={styles.iconContainer}>
+        <Animated.View 
+          style={[
+            styles.header,
+            {
+              opacity: fadeAnim,
+              transform: [
+                { translateY: slideAnim },
+                { scale: scaleAnim }
+              ]
+            }
+          ]}
+        >
+          <Animated.View style={styles.iconContainer}>
             <Text style={styles.iconEmoji}>📬</Text>
-          </View>
+          </Animated.View>
           <Text style={styles.title}>Vérifiez votre email</Text>
           {email ? (
             <Text style={styles.subtitle}>
@@ -192,58 +232,91 @@ export default function VerifyEmailScreen({ navigation, route }: VerifyEmailScre
               Veuillez entrer le code de vérification reçu par email
             </Text>
           )}
-        </View>
+        </Animated.View>
 
-        <Card style={styles.card} elevated>
-          <View style={styles.codeContainer}>
-            {code.map((digit, index) => (
-              <TextInput
-                key={index}
-                ref={(ref) => {
-                  inputRefs.current[index] = ref;
-                }}
-                style={[
-                  styles.codeInput,
-                  digit && styles.codeInputFilled,
-                ]}
-                value={digit}
-                onChangeText={(text) => handleCodeChange(text, index)}
-                onKeyPress={({ nativeEvent }) => handleKeyPress(nativeEvent.key, index)}
-                keyboardType="number-pad"
-                maxLength={1}
-                selectTextOnFocus
-              />
-            ))}
-          </View>
+        <Animated.View 
+          style={[
+            styles.cardContainer,
+            {
+              opacity: fadeAnim,
+              transform: [{ translateY: slideAnim }]
+            }
+          ]}
+        >
+          <Card style={styles.card} elevated>
+            <View style={styles.codeContainer}>
+              {code.map((digit, index) => (
+                <Animated.View
+                  key={index}
+                  style={[
+                    styles.codeInputWrapper,
+                    digit && styles.codeInputWrapperFilled,
+                    {
+                      transform: [{
+                        scale: digit ? 1.05 : 1
+                      }]
+                    }
+                  ]}
+                >
+                  <TextInput
+                    ref={(ref) => {
+                      inputRefs.current[index] = ref;
+                    }}
+                    style={[
+                      styles.codeInput,
+                      digit && styles.codeInputFilled,
+                    ]}
+                    value={digit}
+                    onChangeText={(text) => handleCodeChange(text, index)}
+                    onKeyPress={({ nativeEvent }) => handleKeyPress(nativeEvent.key, index)}
+                    keyboardType="number-pad"
+                    maxLength={1}
+                    selectTextOnFocus
+                  />
+                </Animated.View>
+              ))}
+            </View>
 
-          <Button
-            title="Vérifier"
-            onPress={handleVerify}
-            loading={loading}
-            disabled={code.join('').length !== 6}
-            fullWidth
-            size="large"
-            style={styles.verifyButton}
-          />
+            <TouchableOpacity
+              style={[
+                styles.verifyButton,
+                code.join('').length === 6 && styles.verifyButtonActive,
+                loading && styles.verifyButtonDisabled
+              ]}
+              onPress={handleVerify}
+              disabled={loading || code.join('').length !== 6}
+              activeOpacity={0.8}
+            >
+              {loading ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.verifyButtonText}>Vérifier</Text>
+              )}
+            </TouchableOpacity>
 
-          <View style={styles.resendContainer}>
-            <Text style={styles.resendText}>Vous n'avez pas reçu le code ?</Text>
-            <Button
-              title="Renvoyer le code"
-              onPress={handleResend}
-              loading={resending}
-              variant="ghost"
-              size="small"
-            />
-          </View>
-        </Card>
+            <View style={styles.resendContainer}>
+              <Text style={styles.resendText}>Vous n'avez pas reçu le code ?</Text>
+              <TouchableOpacity
+                onPress={handleResend}
+                disabled={resending}
+                style={styles.resendButton}
+              >
+                {resending ? (
+                  <ActivityIndicator color={colors.primary} size="small" />
+                ) : (
+                  <Text style={styles.resendButtonText}>Renvoyer le code</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </Card>
+        </Animated.View>
 
-        <Button
-          title="Retour à la connexion"
+        <TouchableOpacity
+          style={styles.backButton}
           onPress={() => navigation.navigate('Login')}
-          variant="ghost"
-          fullWidth
-        />
+        >
+          <Text style={styles.backButtonText}>Retour à la connexion</Text>
+        </TouchableOpacity>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -292,6 +365,9 @@ const styles = StyleSheet.create({
     ...typography.bodyBold,
     color: colors.primary,
   },
+  cardContainer: {
+    marginBottom: spacing.lg,
+  },
   card: {
     marginBottom: spacing.lg,
   },
@@ -300,6 +376,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: spacing.xl,
     paddingHorizontal: spacing.sm,
+  },
+  codeInputWrapper: {
+    borderRadius: radius.md,
+    overflow: 'hidden',
+  },
+  codeInputWrapperFilled: {
+    ...shadows.sm,
   },
   codeInput: {
     width: 50,
@@ -318,7 +401,37 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primaryLight,
   },
   verifyButton: {
-    marginTop: spacing.md,
+    backgroundColor: '#E5E7EB', // Gris clair quand désactivé
+    borderRadius: 12,
+    padding: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 16,
+    marginBottom: 16,
+    minHeight: 56,
+    width: '100%',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  verifyButtonActive: {
+    backgroundColor: '#4A90E2', // Bleu visible quand activé
+    shadowColor: '#4A90E2',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  verifyButtonDisabled: {
+    opacity: 0.6,
+  },
+  verifyButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   resendContainer: {
     alignItems: 'center',
@@ -328,5 +441,23 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.textSecondary,
     marginBottom: spacing.sm,
+  },
+  resendButton: {
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+  },
+  resendButtonText: {
+    ...typography.captionBold,
+    color: colors.primary,
+    textDecorationLine: 'underline',
+  },
+  backButton: {
+    alignItems: 'center',
+    paddingVertical: spacing.md,
+  },
+  backButtonText: {
+    ...typography.body,
+    color: colors.textSecondary,
+    textDecorationLine: 'underline',
   },
 });

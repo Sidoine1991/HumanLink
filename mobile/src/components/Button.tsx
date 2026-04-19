@@ -5,7 +5,7 @@ import { colors, spacing, radius, typography, shadows } from '../ui/theme';
 interface ButtonProps {
   title: string;
   onPress: () => void;
-  variant?: 'primary' | 'secondary' | 'outline' | 'ghost';
+  variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
   size?: 'small' | 'medium' | 'large';
   loading?: boolean;
   disabled?: boolean;
@@ -34,10 +34,15 @@ export default function Button({
   const variantStyles: Record<string, { container: ViewStyle; text: TextStyle }> = {
     primary: {
       container: {
-        backgroundColor: colors.primary,
+        backgroundColor: colors.primary || '#4A90E2', // Couleur de fallback explicite
         ...shadows.sm,
+        minHeight: 48, // Hauteur minimale
       },
-      text: { color: colors.textInverse },
+      text: { 
+        color: '#FFFFFF', // Blanc explicite pour être visible sur fond bleu
+        fontSize: 16,
+        fontWeight: '600',
+      },
     },
     secondary: {
       container: {
@@ -60,6 +65,13 @@ export default function Button({
       },
       text: { color: colors.primary },
     },
+    danger: {
+      container: {
+        backgroundColor: colors.error,
+        ...shadows.sm,
+      },
+      text: { color: colors.textInverse },
+    },
   };
 
   const isDisabled = disabled || loading;
@@ -72,6 +84,8 @@ export default function Button({
         variantStyles[variant].container,
         fullWidth && styles.fullWidth,
         isDisabled && styles.disabled,
+        // S'assurer que le backgroundColor du variant n'est pas écrasé
+        variant === 'primary' && { backgroundColor: colors.primary || '#4A90E2' },
         style,
       ]}
       onPress={onPress}
@@ -80,11 +94,18 @@ export default function Button({
     >
       {loading ? (
         <ActivityIndicator
-          color={variant === 'primary' || variant === 'secondary' ? colors.textInverse : colors.primary}
+          color={variant === 'primary' || variant === 'secondary' || variant === 'danger' ? colors.textInverse : colors.primary}
           size="small"
         />
       ) : (
-        <Text style={[styles.text, variantStyles[variant].text]}>
+        <Text 
+          style={[
+            styles.text, 
+            variantStyles[variant].text,
+            // Force la couleur du texte pour garantir la visibilité
+            { color: variantStyles[variant].text.color || (variant === 'primary' ? '#FFFFFF' : colors.text) }
+          ]}
+        >
           {icon && <>{icon} </>}
           {title}
         </Text>
@@ -99,9 +120,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
+    minHeight: 48, // Hauteur minimale garantie
+    minWidth: 120, // Largeur minimale garantie
   },
   fullWidth: {
     width: '100%',
+    minWidth: '100%', // Force la largeur complète
   },
   disabled: {
     opacity: 0.5,
@@ -109,6 +133,8 @@ const styles = StyleSheet.create({
   text: {
     ...typography.bodyBold,
     textAlign: 'center',
+    fontSize: 16, // Taille de police explicite
+    fontWeight: '600', // Poids de police explicite
   },
 });
 

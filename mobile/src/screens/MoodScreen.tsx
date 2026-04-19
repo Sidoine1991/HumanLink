@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,9 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  Animated,
 } from 'react-native';
 import { Alert } from 'react-native';
 import * as Location from 'expo-location';
@@ -22,6 +25,32 @@ export default function MoodScreen() {
   const navigation = useNavigation<any>();
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(false);
+  
+  // Animations
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useRef(new Animated.Value(50)).current;
+  const iconAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    // Démarrer les animations d'entrée
+    Animated.sequence([
+      Animated.timing(iconAnim, {
+        toValue: 1,
+        duration: 600,
+        useNativeDriver: true,
+      }),
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 800,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 600,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [iconAnim, fadeAnim, slideAnim]);
 
   const submit = async () => {
     if (!text.trim()) {
@@ -79,56 +108,99 @@ export default function MoodScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.header}>
-          <View style={styles.iconContainer}>
+        {/* Header animé */}
+        <Animated.View 
+          style={[
+            styles.header,
+            {
+              opacity: iconAnim,
+              transform: [
+                { translateY: slideAnim },
+                { scale: iconAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.8, 1]
+                })}
+              ]
+            }
+          ]}
+        >
+          <Animated.View 
+            style={[
+              styles.iconContainer,
+              {
+                transform: [{
+                  scale: iconAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.5, 1]
+                  })
+                }]
+              }
+            ]}
+          >
             <Text style={styles.iconEmoji}>😊</Text>
-          </View>
+          </Animated.View>
           <Text style={styles.title}>Comment te sens-tu ?</Text>
           <Text style={styles.subtitle}>
             Partagez votre humeur actuelle et découvrez des personnes avec des émotions similaires
           </Text>
-        </View>
+        </Animated.View>
 
-        <Card style={styles.card} elevated>
-          <Input
-            label="Décrivez votre humeur"
-            placeholder="Ex: Je me sens joyeux et énergique aujourd'hui..."
-            value={text}
-            onChangeText={setText}
-            multiline
-            numberOfLines={6}
-            textAlignVertical="top"
-            leftIcon={<Text style={styles.icon}>💭</Text>}
-            helperText={`${text.length} caractères • Décrivez librement votre état d'esprit`}
-          />
+        {/* Formulaire animé */}
+        <Animated.View 
+          style={{
+            opacity: fadeAnim,
+            transform: [{ translateY: slideAnim }]
+          }}
+        >
+          <Card style={styles.card} elevated>
+            <Input
+              label="Décrivez votre humeur"
+              placeholder="Ex: Je me sens joyeux et énergique aujourd'hui..."
+              value={text}
+              onChangeText={setText}
+              multiline
+              numberOfLines={6}
+              textAlignVertical="top"
+              leftIcon={<Text style={styles.icon}>💭</Text>}
+              helperText={`${text.length} caractères • Décrivez librement votre état d'esprit`}
+            />
 
-          <View style={styles.moodExamples}>
-            <Text style={styles.examplesTitle}>Exemples d'humeurs :</Text>
-            <View style={styles.examplesGrid}>
-              {['😊 Joyeux', '😌 Calme', '⚡ Énergique', '😴 Fatigué', '😰 Stressé'].map((mood) => (
-                <View key={mood} style={styles.moodChip}>
-                  <Text style={styles.moodChipText}>{mood}</Text>
-                </View>
-              ))}
+            <View style={styles.moodExamples}>
+              <Text style={styles.examplesTitle}>Exemples d'humeurs :</Text>
+              <View style={styles.examplesGrid}>
+                {['😊 Joyeux', '😌 Calme', '⚡ Énergique', '😴 Fatigué', '😰 Stressé'].map((mood) => (
+                  <View key={mood} style={styles.moodChip}>
+                    <Text style={styles.moodChipText}>{mood}</Text>
+                  </View>
+                ))}
+              </View>
             </View>
-          </View>
 
-          <Button
-            title="Partager mon humeur"
-            onPress={submit}
-            loading={loading}
-            fullWidth
-            size="large"
-            style={styles.submitButton}
-          />
+            <TouchableOpacity
+              style={[
+                styles.primaryButton,
+                loading && styles.primaryButtonDisabled
+              ]}
+              onPress={submit}
+              disabled={loading}
+              activeOpacity={0.8}
+            >
+              {loading ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.primaryButtonText}>Partager mon humeur</Text>
+              )}
+            </TouchableOpacity>
 
-          <Button
-            title="Retour à l'accueil"
-            onPress={() => navigation.navigate('Home')}
-            variant="ghost"
-            fullWidth
-          />
-        </Card>
+            <TouchableOpacity
+              style={styles.ghostButton}
+              onPress={() => navigation.navigate('Home')}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.ghostButtonText}>Retour à l'accueil</Text>
+            </TouchableOpacity>
+          </Card>
+        </Animated.View>
       </ScrollView>
       <BottomTabNavigator />
     </KeyboardAvoidingView>
@@ -138,7 +210,7 @@ export default function MoodScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.bg,
+    backgroundColor: '#E8F4FD', // Bleu ciel très doux
   },
   scrollContent: {
     flexGrow: 1,
@@ -209,5 +281,44 @@ const styles = StyleSheet.create({
   },
   submitButton: {
     marginTop: spacing.lg,
+  },
+  primaryButton: {
+    backgroundColor: '#2563EB',
+    borderRadius: 12,
+    padding: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: spacing.lg,
+    marginBottom: spacing.md,
+    minHeight: 56,
+    width: '100%',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    shadowColor: '#2563EB',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  primaryButtonDisabled: {
+    opacity: 0.6,
+    backgroundColor: '#9CA3AF',
+  },
+  primaryButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  ghostButton: {
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  ghostButtonText: {
+    color: '#2563EB',
+    fontSize: 14,
+    fontWeight: '600',
+    textDecorationLine: 'underline',
   },
 });

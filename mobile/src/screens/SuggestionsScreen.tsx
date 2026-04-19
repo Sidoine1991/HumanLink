@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, Switch, Platform } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, Switch, Platform, ActivityIndicator, StyleSheet } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useApi } from '../api';
 import { saveContact, getContacts, ContactHistory } from '../utils/history';
@@ -8,6 +8,8 @@ import Button from '../components/Button';
 import * as Haptics from 'expo-haptics';
 import { CardLines } from '../ui/Skeleton';
 import BottomTabNavigator from '../components/BottomTabNavigator';
+import { MapViewComp, MarkerComp } from '../utils/maps';
+import { colors, spacing, radius } from '../ui/theme';
 
 type S = { user_id: number; distance_m?: number; mood_label: string; display_name?: string; lat?: number; lng?: number };
 
@@ -19,10 +21,6 @@ export default function SuggestionsScreen() {
   const [radiusM, setRadiusM] = useState<number>(1500);
   const [recent, setRecent] = useState<ContactHistory[]>([]);
   const [loading, setLoading] = useState(false);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const MapModule: any = Platform.OS === 'web' ? null : require('react-native-maps');
-  const MapViewComp = MapModule?.default;
-  const MarkerComp = MapModule?.Marker;
 
   const load = async () => {
     setLoading(true);
@@ -91,24 +89,75 @@ export default function SuggestionsScreen() {
         data={items}
         keyExtractor={(i: S, idx: number) => String(i.user_id) + String(idx)}
         renderItem={({ item }: { item: S }) => (
-            <TouchableOpacity onPress={async () => {
-              await saveContact({ ts: Date.now(), name: item.display_name, mood: item.mood_label, lat: item.lat, lng: item.lng });
-              setRecent(await getContacts());
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              nav.navigate('Place', { candidate: { lat: item.lat, lng: item.lng, name: item.display_name, mood: item.mood_label } });
-            }}>
-            <View style={{ paddingVertical: 12, borderBottomWidth: 1 }}>
-              <Text>{item.display_name ?? 'Anonyme'} • {item.mood_label} • {item.distance_m ? `${item.distance_m} m` : ''}</Text>
-                <View style={{ marginTop: 6 }}>
-                  <Button title="Proposer un lieu" onPress={async () => {
-                    await saveContact({ ts: Date.now(), name: item.display_name, mood: item.mood_label, lat: item.lat, lng: item.lng });
-                    setRecent(await getContacts());
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    nav.navigate('Place', { candidate: { lat: item.lat, lng: item.lng, name: item.display_name, mood: item.mood_label } });
-                  }} />
-                </View>
+          <View style={styles.personRow}>
+            <TouchableOpacity
+              style={styles.personMain}
+              onPress={async () => {
+                await saveContact({
+                  ts: Date.now(),
+                  name: item.display_name,
+                  mood: item.mood_label,
+                  lat: item.lat,
+                  lng: item.lng,
+                });
+                setRecent(await getContacts());
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                nav.navigate('Place', {
+                  candidate: {
+                    lat: item.lat,
+                    lng: item.lng,
+                    name: item.display_name,
+                    mood: item.mood_label,
+                  },
+                });
+              }}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.personTitle}>{item.display_name ?? 'Anonyme'}</Text>
+              <Text style={styles.personMeta}>
+                {item.mood_label}
+                {item.distance_m != null ? ` · ${Math.round(item.distance_m)} m` : ''}
+              </Text>
+              <Text style={styles.personHint}>Voir sur la carte & lieux →</Text>
+            </TouchableOpacity>
+            <View style={styles.personActions}>
+              <TouchableOpacity
+                style={styles.msgButton}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  nav.navigate('Chat', {
+                    composeWith: { userId: item.user_id, displayName: item.display_name ?? undefined },
+                  });
+                }}
+              >
+                <Text style={styles.msgButtonText}>Message</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.secondaryButton}
+                onPress={async () => {
+                  await saveContact({
+                    ts: Date.now(),
+                    name: item.display_name,
+                    mood: item.mood_label,
+                    lat: item.lat,
+                    lng: item.lng,
+                  });
+                  setRecent(await getContacts());
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  nav.navigate('Place', {
+                    candidate: {
+                      lat: item.lat,
+                      lng: item.lng,
+                      name: item.display_name,
+                      mood: item.mood_label,
+                    },
+                  });
+                }}
+              >
+                <Text style={styles.secondaryButtonText}>Lieu</Text>
+              </TouchableOpacity>
             </View>
-          </TouchableOpacity>
+          </View>
         )}
         ListEmptyComponent={
           <View style={{ padding: 20, alignItems: 'center' }}>
@@ -119,10 +168,9 @@ export default function SuggestionsScreen() {
             <Text style={{ fontSize: 14, color: '#666', textAlign: 'center', marginBottom: 16 }}>
               Partagez d'abord votre humeur avec votre localisation pour découvrir des personnes compatibles
             </Text>
-            <Button 
-              title="Partager mon humeur" 
-              onPress={() => nav.navigate('Mood')} 
-            />
+            <TouchableOpacity style={styles.primaryButton} onPress={() => nav.navigate('Mood')}>
+              <Text style={styles.primaryButtonText}>Partager mon humeur</Text>
+            </TouchableOpacity>
           </View>
         }
         />)}
@@ -134,11 +182,95 @@ export default function SuggestionsScreen() {
             ))}
           </View>
         )}
-        <Button title="Actualiser" onPress={load} />
+        <TouchableOpacity style={styles.secondaryButton} onPress={load}>
+              <Text style={styles.secondaryButtonText}>Actualiser</Text>
+            </TouchableOpacity>
       </View>
       <BottomTabNavigator />
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  personRow: {
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E7EB',
+  },
+  personMain: {
+    marginBottom: 10,
+  },
+  personTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  personMeta: {
+    fontSize: 14,
+    color: '#4B5563',
+    marginTop: 4,
+  },
+  personHint: {
+    fontSize: 12,
+    color: '#4A90E2',
+    marginTop: 6,
+    fontWeight: '600',
+  },
+  personActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+  },
+  msgButton: {
+    backgroundColor: '#4A90E2',
+    borderRadius: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    minWidth: 120,
+    alignItems: 'center',
+    marginRight: 8,
+    marginBottom: 4,
+  },
+  msgButtonText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  primaryButton: {
+    backgroundColor: '#4A90E2',
+    borderRadius: 12,
+    padding: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 56,
+    width: '100%',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  primaryButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  secondaryButton: {
+    backgroundColor: '#F3F4F6',
+    borderRadius: 8,
+    padding: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+  },
+  secondaryButtonText: {
+    color: '#374151',
+    fontSize: 14,
+    fontWeight: '500',
+    textAlign: 'center',
+  },
+});
 
 

@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from jose import jwt, JWTError
-from passlib.context import CryptContext
+import bcrypt
 from fastapi import HTTPException, status, Depends
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
@@ -11,24 +11,31 @@ from .db import get_db
 from . import models
 
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/token")
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return pwd_context.verify(plain, hashed)
+    # Utiliser directement bcrypt pour la vérification
+    try:
+        return bcrypt.checkpw(plain.encode('utf-8'), hashed.encode('utf-8'))
+    except:
+        # Fallback sur passlib si bcrypt échoue
+        from passlib.context import CryptContext
+        pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+        return pwd_context.verify(plain, hashed)
 
 
 def hash_password(password: str) -> str:
-    # bcrypt a une limite de 72 bytes pour les mots de passe
-    # On encode en UTF-8 et on tronque si nécessaire
+    # Utiliser directement bcrypt avec gestion de la limite de 72 bytes
     password_bytes = password.encode('utf-8')
+    # Tronquer à 72 bytes (limite de bcrypt)
     if len(password_bytes) > 72:
         password_bytes = password_bytes[:72]
-        # Décoder pour obtenir une chaîne valide (peut tronquer au milieu d'un caractère UTF-8)
-        # Mais bcrypt accepte les bytes, donc on peut les passer directement
-        password = password_bytes.decode('utf-8', errors='ignore')
-    return pwd_context.hash(password)
+    
+    # Générer le hash avec bcrypt directement
+    salt = bcrypt.gensalt()
+    hashed = bcrypt.hashpw(password_bytes, salt)
+    return hashed.decode('utf-8')
 
 
 def create_access_token(user_id: int, expires_delta: Optional[timedelta] = None) -> str:
@@ -38,6 +45,7 @@ def create_access_token(user_id: int, expires_delta: Optional[timedelta] = None)
 
 
 def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_scheme)) -> models.User:
+    """Récupère l'utilisateur actuel depuis Supabase via le token JWT."""
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -49,12 +57,15 @@ def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_
         if sub is None:
             raise credentials_exception
         user_id = int(sub)
+        print(f"[Supabase] Recherche de l'utilisateur ID={user_id} dans Supabase...")
     except (JWTError, ValueError):
         raise credentials_exception
 
     user = db.query(models.User).filter(models.User.id == user_id).first()
     if not user:
+        print(f"[ERREUR] [Supabase] Utilisateur ID={user_id} non trouve dans Supabase")
         raise credentials_exception
+    print(f"[OK] [Supabase] Utilisateur trouve dans Supabase: ID={user.id}, Email={user.email}")
     return user
 
 

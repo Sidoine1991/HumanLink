@@ -135,8 +135,14 @@ export default function FeedScreen() {
             <Text style={styles.emptyEmoji}>📰</Text>
             <Text style={styles.emptyText}>Aucune publication</Text>
             <Text style={styles.emptySubtext}>
-              Les publications de la communauté apparaîtront ici
+              Partagez votre humeur ou explorez les suggestions pour alimenter le fil.
             </Text>
+            <TouchableOpacity style={styles.emptyCta} onPress={() => navigation.navigate('Mood')} activeOpacity={0.85}>
+              <Text style={styles.emptyCtaText}>Partager mon humeur</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.emptyCtaOutline} onPress={() => navigation.navigate('Suggestions')} activeOpacity={0.85}>
+              <Text style={styles.emptyCtaOutlineText}>Voir les personnes proches</Text>
+            </TouchableOpacity>
           </View>
         }
       />
@@ -272,6 +278,34 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     textAlign: 'center',
     paddingHorizontal: spacing.xl,
+    marginBottom: spacing.lg,
+    lineHeight: 22,
+  },
+  emptyCta: {
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xl,
+    minWidth: '85%',
+    alignItems: 'center',
+    marginBottom: spacing.sm,
+  },
+  emptyCtaText: {
+    ...typography.bodyBold,
+    color: colors.textInverse,
+  },
+  emptyCtaOutline: {
+    borderWidth: 2,
+    borderColor: colors.primary,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xl,
+    minWidth: '85%',
+    alignItems: 'center',
+  },
+  emptyCtaOutlineText: {
+    ...typography.bodyBold,
+    color: colors.primary,
   },
 });
 

@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useApi } from '../api';
+import { setToken as storageSetToken } from '../utils/storage';
 import { colors, spacing, radius, typography, shadows } from '../ui/theme';
 import Card from '../components/Card';
 import Button from '../components/Button';
@@ -19,7 +20,7 @@ import BottomTabNavigator from '../components/BottomTabNavigator';
 
 export default function ProfileScreen() {
   const navigation = useNavigation<any>();
-  const { client } = useApi();
+  const { client, setToken } = useApi();
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
@@ -33,11 +34,20 @@ export default function ProfileScreen() {
 
   const loadProfile = async () => {
     try {
+      console.log('📡 ProfileScreen - Chargement du profil...');
       const { data } = await client.get('/auth/me');
+      console.log('📡 ProfileScreen - Données utilisateur reçues (objet complet):', JSON.stringify(data, null, 2));
+      console.log('👤 display_name (raw):', data?.display_name);
+      console.log('👤 display_name (type):', typeof data?.display_name);
+      console.log('👤 display_name (trimmed):', data?.display_name?.trim());
+      console.log('📧 email:', data?.email);
+      console.log('🆔 id:', data?.id);
+      console.log('📝 bio:', data?.bio);
       setUser(data);
       setDisplayName(data.display_name || '');
       setBio(data.bio || '');
     } catch (e: any) {
+      console.error('❌ ProfileScreen - Erreur:', e);
       Alert.alert('Erreur', 'Impossible de charger le profil');
     } finally {
       setLoading(false);
@@ -66,6 +76,25 @@ export default function ProfileScreen() {
     }
   };
 
+  const handleLogout = async () => {
+    Alert.alert(
+      'Déconnexion',
+      'Êtes-vous sûr de vouloir vous déconnecter ?',
+      [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Déconnexion',
+          style: 'destructive',
+          onPress: async () => {
+            await storageSetToken(null);
+            setToken(null);
+            // La navigation vers Login sera gérée automatiquement par App.tsx
+          },
+        },
+      ]
+    );
+  };
+
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
@@ -81,14 +110,16 @@ export default function ProfileScreen() {
         <View style={styles.avatarContainer}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>
-              {user?.display_name?.charAt(0)?.toUpperCase() || 'U'}
+              {(user?.display_name?.trim() || user?.email?.split('@')[0] || 'U').charAt(0).toUpperCase()}
             </Text>
           </View>
           <TouchableOpacity style={styles.editPhotoButton}>
             <Text style={styles.editPhotoIcon}>📷</Text>
           </TouchableOpacity>
         </View>
-        <Text style={styles.profileName}>{user?.display_name || 'Utilisateur'}</Text>
+        <Text style={styles.profileName}>
+          {user?.display_name?.trim() || user?.email?.split('@')[0] || 'Utilisateur'}
+        </Text>
         <Text style={styles.profileEmail}>{user?.email}</Text>
       </Card>
 
@@ -190,6 +221,17 @@ export default function ProfileScreen() {
           </View>
           <Text style={styles.settingArrow}>›</Text>
         </TouchableOpacity>
+      </Card>
+
+      {/* Déconnexion */}
+      <Card style={styles.section} elevated>
+        <Button
+          title="Se déconnecter"
+          onPress={handleLogout}
+          fullWidth
+          variant="danger"
+          style={styles.logoutButton}
+        />
       </Card>
       <BottomTabNavigator />
     </ScrollView>
@@ -309,6 +351,9 @@ const styles = StyleSheet.create({
     ...typography.h3,
     color: colors.textTertiary,
     marginLeft: spacing.sm,
+  },
+  logoutButton: {
+    marginTop: spacing.sm,
   },
 });
 

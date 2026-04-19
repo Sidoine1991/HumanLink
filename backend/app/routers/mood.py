@@ -6,9 +6,20 @@ from ..db import get_db
 from .. import models, schemas
 from ..auth import get_current_user
 from ..services import analyze_mood_smart
+from math import radians, sin, cos, asin, sqrt
 
 
 router = APIRouter(prefix="/mood", tags=["mood"])
+
+
+def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6371000.0
+    dlat = radians(lat2 - lat1)
+    dlon = radians(lon2 - lon1)
+    a = sin(dlat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon / 2) ** 2
+    c = 2 * asin(sqrt(min(1.0, a)))
+    return r * c
+
 
 # Utilitaire simple pour convertir un rayon (m) en degrés approx (latitude/longitude)
 def meters_to_degrees(delta_m: float) -> float:
@@ -87,15 +98,19 @@ def list_nearby_latest_moods(
 
     results: list[schemas.MatchSuggestion] = []
     for ev, display_name in rows:
+        dist = None
+        if ev.lat is not None and ev.lng is not None:
+            dist = round(_haversine_m(lat, lng, ev.lat, ev.lng), 1)
         results.append(
             schemas.MatchSuggestion(
                 user_id=ev.user_id,
-                distance_m=None,  # Optionnel: calculer la distance haversine si nécessaire
+                distance_m=dist,
                 mood_label=ev.mood_label,
                 display_name=display_name,
                 lat=ev.lat,
                 lng=ev.lng,
             )
         )
+    results.sort(key=lambda s: (s.distance_m is None, s.distance_m or 1e12))
     return results
 

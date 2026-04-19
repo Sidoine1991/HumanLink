@@ -28,6 +28,7 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({ connections: 0, moods: 0, messages: 0 });
   const [recentMoods, setRecentMoods] = useState<any[]>([]);
+  const [survivalStatus, setSurvivalStatus] = useState<any>(null);
 
   console.log('🎨 HomeScreen rendu, loading:', loading, 'user:', user ? 'présent' : 'absent');
 
@@ -47,16 +48,25 @@ export default function HomeScreen() {
     try {
       console.log('📡 Chargement des informations utilisateur...');
       const { data } = await client.get('/auth/me');
-      console.log('✅ Utilisateur chargé:', data);
+      console.log('✅ Utilisateur chargé (objet complet):', JSON.stringify(data, null, 2));
+      console.log('👤 display_name (raw):', data?.display_name);
+      console.log('👤 display_name (type):', typeof data?.display_name);
+      console.log('👤 display_name (trimmed):', data?.display_name?.trim());
+      console.log('📧 email:', data?.email);
+      console.log('🆔 id:', data?.id);
+      console.log('📝 bio:', data?.bio);
       setUser(data);
       
       // Charger les statistiques
       try {
         const { data: moods = [] } = await client.get('/mood/').catch(() => ({ data: [] }));
+        const { data: convs = [] } = await client.get('/chat/conversations').catch(() => ({ data: [] }));
+        const convList = Array.isArray(convs) ? convs : [];
+        const unreadTotal = convList.reduce((acc: number, c: { unread_count?: number }) => acc + (c.unread_count || 0), 0);
         setStats({
-          connections: 0,
-          moods: moods.length,
-          messages: 0,
+          connections: convList.length,
+          moods: Array.isArray(moods) ? moods.length : 0,
+          messages: unreadTotal,
         });
         // Garder les 5 dernières humeurs
         const sorted = Array.isArray(moods)
@@ -66,9 +76,30 @@ export default function HomeScreen() {
       } catch (statsError) {
         console.warn('⚠️ Erreur chargement statistiques:', statsError);
       }
+      
+      // Charger le statut de survie
+      try {
+        const { data: survival } = await client.get('/survival/status');
+        setSurvivalStatus(survival);
+        console.log('✅ Statut de survie chargé:', survival);
+      } catch (survivalError) {
+        console.log('ℹ️ Pas de statut de survie (normal si pas encore configuré)');
+      }
     } catch (e: any) {
       console.error('❌ Erreur chargement utilisateur:', e);
+      console.error('❌ Status:', e?.response?.status);
+      console.error('❌ StatusText:', e?.response?.statusText);
+      console.error('❌ Message:', e?.message);
+      console.error('❌ Code:', e?.code);
+      console.error('❌ Response data:', e?.response?.data);
+      if (e?.response?.data?.detail) {
+        console.error('❌ Détail de l\'erreur serveur:', e.response.data.detail);
+      }
+      if (e?.code === 'ERR_NETWORK' || e?.code === 'ECONNREFUSED') {
+        console.error('❌ Erreur de connexion réseau - Vérifiez que le backend est démarré sur http://localhost:8000');
+      }
       if (e?.response?.status === 401) {
+        console.error('❌ Token invalide (401) - Déconnexion...');
         // Token invalide, rediriger vers login
         await storageSetToken(null);
         setToken(null);
@@ -90,6 +121,7 @@ export default function HomeScreen() {
           onPress: async () => {
             await storageSetToken(null);
             setToken(null);
+            // La navigation vers Login sera gérée automatiquement par App.tsx
           },
         },
       ]
@@ -115,13 +147,31 @@ export default function HomeScreen() {
       onPress: () => navigation.navigate('Mood'),
     },
     {
+      id: 'survival',
+      emoji: '🛡️',
+      title: 'Système de survie',
+      description: 'Tenez vos proches informés de votre sécurité',
+      color: '#DC2626',
+      bgColor: '#FEE2E2',
+      onPress: () => navigation.navigate('Survival'),
+    },
+    {
       id: 'suggestions',
       emoji: '👥',
-      title: 'Personnes compatibles',
-      description: 'Découvrez des personnes proches avec des humeurs similaires',
+      title: 'Découvrir des personnes',
+      description: 'Trouvez des personnes avec des humeurs similaires près de chez vous',
       color: colors.primary,
-      bgColor: colors.primaryLight,
+      bgColor: '#E6F2FF',
       onPress: () => navigation.navigate('Suggestions'),
+    },
+    {
+      id: 'feed',
+      emoji: '📰',
+      title: 'Fil d\'actualités',
+      description: 'Découvrez ce que partage la communauté',
+      color: '#8B5CF6',
+      bgColor: '#F3E8FF',
+      onPress: () => navigation.navigate('Feed'),
     },
     {
       id: 'places',
@@ -133,13 +183,13 @@ export default function HomeScreen() {
       onPress: () => navigation.navigate('Place'),
     },
     {
-      id: 'feed',
-      emoji: '📰',
-      title: 'Actualités',
-      description: 'Découvrez les dernières nouvelles et publications de la communauté',
+      id: 'feedback',
+      emoji: '📝',
+      title: 'Donner mon avis',
+      description: 'Votre retour aide à améliorer HumanLink',
       color: colors.accent,
       bgColor: colors.accentLight,
-      onPress: () => navigation.navigate('Feed'),
+      onPress: () => navigation.navigate('Feedback'),
     },
     {
       id: 'chat',
@@ -188,7 +238,9 @@ export default function HomeScreen() {
         <View style={styles.headerTop}>
           <View>
             <Text style={styles.greeting}>Bonjour 👋</Text>
-            <Text style={styles.userName}>{user?.display_name || 'Utilisateur'}</Text>
+            <Text style={styles.userName}>
+              {user?.display_name?.trim() || user?.email?.split('@')[0] || 'Utilisateur'}
+            </Text>
           </View>
           <TouchableOpacity onPress={handleLogout} style={styles.logoutButton}>
             <Text style={styles.logoutIcon}>🚪</Text>
@@ -202,7 +254,7 @@ export default function HomeScreen() {
         <Card style={styles.statCard} elevated>
           <Text style={styles.statEmoji}>🤝</Text>
           <Text style={styles.statNumber}>{stats.connections}</Text>
-          <Text style={styles.statLabel}>Connexions</Text>
+          <Text style={styles.statLabel}>Discussions</Text>
         </Card>
         <Card style={styles.statCard} elevated>
           <Text style={styles.statEmoji}>😊</Text>
@@ -212,9 +264,74 @@ export default function HomeScreen() {
         <Card style={styles.statCard} elevated>
           <Text style={styles.statEmoji}>💬</Text>
           <Text style={styles.statNumber}>{stats.messages}</Text>
-          <Text style={styles.statLabel}>Messages</Text>
+          <Text style={styles.statLabel}>Non lus</Text>
         </Card>
       </View>
+
+      {/* Statut de Survie */}
+      {survivalStatus && survivalStatus.is_active && (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Surveillance</Text>
+          <TouchableOpacity 
+            style={[
+              styles.survivalCard,
+              survivalStatus.missed_checkins >= 1 ? styles.survivalCardWarning :
+              survivalStatus.hours_since_last_checkin > survivalStatus.check_interval_hours * 0.8 ? styles.survivalCardWarning :
+              styles.survivalCardSuccess
+            ]}
+            onPress={() => navigation.navigate('Survival')}
+            activeOpacity={0.8}
+          >
+            <View style={styles.survivalHeader}>
+              <View style={styles.survivalIconContainer}>
+                <Text style={styles.survivalIcon}>🛡️</Text>
+              </View>
+              <View style={styles.survivalBadge}>
+                <Text style={styles.survivalBadgeText}>
+                  {survivalStatus.missed_checkins >= 1 ? '⚠️ Alerte' : '✅ Actif'}
+                </Text>
+              </View>
+            </View>
+            
+            <Text style={styles.survivalStatusText}>
+              {survivalStatus.missed_checkins >= 1 ? 'Check-in manqué' : 'Tout va bien'}
+            </Text>
+            
+            <View style={styles.survivalDetails}>
+              <View style={styles.survivalDetailItem}>
+                <Text style={styles.survivalDetailLabel}>Dernier check</Text>
+                <Text style={styles.survivalDetailValue}>
+                  {new Date(survivalStatus.last_check_in).toLocaleDateString('fr-FR', { 
+                    day: 'numeric', 
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  })}
+                </Text>
+              </View>
+              <View style={styles.survivalDetailDivider} />
+              <View style={styles.survivalDetailItem}>
+                <Text style={styles.survivalDetailLabel}>Prochain</Text>
+                <Text style={styles.survivalDetailValue}>
+                  {new Date(survivalStatus.next_check_due).toLocaleDateString('fr-FR', { 
+                    day: 'numeric', 
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  })}
+                </Text>
+              </View>
+            </View>
+            
+            <View style={styles.survivalFooter}>
+              <Text style={styles.survivalFooterText}>
+                {survivalStatus.emergency_contact_configured ? '✅ Contact configuré' : '❌ Pas de contact'}
+              </Text>
+              <Text style={styles.survivalArrow}>→</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* Actions rapides */}
       <View style={styles.section}>
@@ -287,7 +404,7 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
-    backgroundColor: colors.bg,
+    backgroundColor: '#E8F4FD', // Bleu ciel très doux
     width: '100%',
     minHeight: '100%',
   },
@@ -429,6 +546,93 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: colors.textSecondary,
     lineHeight: 16,
+  },
+  survivalCard: {
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    marginBottom: spacing.xl,
+    borderWidth: 2,
+    ...shadows.md,
+  },
+  survivalCardSuccess: {
+    borderColor: '#10B981',
+  },
+  survivalCardWarning: {
+    borderColor: '#F59E0B',
+    backgroundColor: '#FFF7ED',
+  },
+  survivalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: spacing.md,
+  },
+  survivalIconContainer: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.md,
+    backgroundColor: '#F3F4F6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  survivalIcon: {
+    fontSize: 28,
+  },
+  survivalBadge: {
+    backgroundColor: '#10B98120',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.sm,
+  },
+  survivalBadgeText: {
+    ...typography.small,
+    color: '#10B981',
+    fontWeight: '600',
+  },
+  survivalStatusText: {
+    ...typography.h3,
+    color: colors.text,
+    marginBottom: spacing.md,
+  },
+  survivalDetails: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F9FAFB',
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+  },
+  survivalDetailItem: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  survivalDetailLabel: {
+    ...typography.small,
+    color: colors.textSecondary,
+    marginBottom: spacing.xs,
+  },
+  survivalDetailValue: {
+    ...typography.captionBold,
+    color: colors.text,
+  },
+  survivalDetailDivider: {
+    width: 1,
+    height: 30,
+    backgroundColor: '#E5E7EB',
+  },
+  survivalFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  survivalFooterText: {
+    ...typography.small,
+    color: colors.textSecondary,
+  },
+  survivalArrow: {
+    fontSize: 20,
+    color: colors.textSecondary,
   },
   aboutCard: {
     marginBottom: spacing.xl,

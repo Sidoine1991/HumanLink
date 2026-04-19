@@ -32,7 +32,7 @@ module.exports = {
     rules: [
       {
         test: /\.(js|jsx|ts|tsx)$/,
-        exclude: /node_modules\/(?!(@react-navigation|react-native|@react-native|expo|@react-native-async-storage))/,
+        exclude: /node_modules\/(?!(@react-navigation|react-native|@react-native|expo|@expo|@react-native-async-storage))/,
         use: {
           loader: 'babel-loader',
           options: {
@@ -124,6 +124,15 @@ module.exports = {
         warnings: false,
       },
     },
+    // Proxy API requests to backend to avoid CORS issues
+    proxy: [
+      {
+        context: ['/auth', '/mood', '/match', '/feedback', '/places', '/chat', '/notifications', '/feed', '/design', '/survival', '/map'],
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+        secure: false,
+      },
+    ],
   },
   
   devtool: 'eval-source-map',

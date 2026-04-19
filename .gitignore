@@ -23,3 +23,10 @@ Thumbs.db
 
 media/**/*.tmp
 
+# Local Supabase CLI (téléchargement manuel / script)
+.tools/
+
+# Dumps Postgres / restauration locale (fichiers volumineux)
+db_cluster*.backup
+*.backup.gz
+

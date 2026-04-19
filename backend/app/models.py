@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, Float, ForeignKey
+from sqlalchemy import Column, Integer, String, DateTime, Float, ForeignKey, Boolean
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from .db import Base
@@ -101,4 +101,72 @@ class DesignToken(Base):
     key = Column(String, primary_key=True, index=True)
     value = Column(String, nullable=False)  # JSON string
     updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class SurvivalCheck(Base):
+    __tablename__ = "survival_checks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    emergency_contact_name = Column(String, nullable=True)
+    emergency_contact_phone = Column(String, nullable=True)
+    emergency_contact_email = Column(String, nullable=True)
+    last_check_in = Column(DateTime, default=datetime.utcnow, nullable=False)
+    check_interval_hours = Column(Integer, default=48, nullable=False)  # Default 48 hours
+    is_active = Column(Boolean, default=True, nullable=False)
+    missed_checkins = Column(Integer, default=0, nullable=False)
+    last_alert_sent = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    user = relationship("User", back_populates="survival_checks")
+
+
+# Add relationship to User model
+User.survival_checks = relationship("SurvivalCheck", back_populates="user")
+
+
+class UserLocation(Base):
+    __tablename__ = "user_locations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)
+    accuracy = Column(Float, nullable=True)  # in meters
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    user = relationship("User", backref="location")
+
+
+class DistressAlert(Base):
+    __tablename__ = "distress_alerts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    alert_type = Column(String, nullable=False)  # check_in_missed, sos_button, no_response
+    severity = Column(String, default="medium")  # low, medium, high, critical
+    status = Column(String, default="active")  # active, pending, resolved, dismissed
+    location_lat = Column(Float, nullable=True)
+    location_lon = Column(Float, nullable=True)
+    message = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    resolved_at = Column(DateTime, nullable=True)
+    resolved_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+    user = relationship("User", foreign_keys=[user_id], backref="distress_alerts")
+
+
+class FamilyCircle(Base):
+    __tablename__ = "family_circles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    family_member_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    relationship_type = Column(String, nullable=False)  # parent, enfant, frère/sœur, cousin, etc.
+    is_emergency_contact = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    user = relationship("User", foreign_keys=[user_id], backref="family_members")
+    family_member = relationship("User", foreign_keys=[family_member_id])
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,13 +8,11 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  Image,
-  ImageBackground,
+  ActivityIndicator,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import BottomTabNavigator from '../components/BottomTabNavigator';
 import { colors, spacing, radius, typography, shadows } from '../ui/theme';
-import Card from '../components/Card';
 import { useApi } from '../api';
 
 interface Message {
@@ -22,81 +20,153 @@ interface Message {
   text: string;
   sender: 'me' | 'other';
   timestamp: Date;
-  senderName?: string;
 }
 
-interface Chat {
+interface InboxRow {
   id: string;
+  otherUserId: number;
   name: string;
   lastMessage: string;
   timestamp: Date;
   unread: number;
-  avatar?: string;
 }
+
+type ComposeParams = { userId: number; displayName?: string | null };
 
 export default function ChatScreen() {
   const navigation = useNavigation<any>();
-  const [chats, setChats] = useState<Chat[]>([]);
-  const [selectedChat, setSelectedChat] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [messageText, setMessageText] = useState('');
-  const [userId, setUserId] = useState<number | null>(null);
-  const [conversationToRecipient, setConversationToRecipient] = useState<Record<string, number>>({});
+  const route = useRoute<any>();
   const { client } = useApi();
 
-  useEffect(() => {
-    const bootstrap = async () => {
-      try {
-        const me = await client.get('/auth/me');
-        setUserId(me.data.id);
-      } catch (e) {
-        console.error('Impossible de récupérer le profil', e);
-      }
-      await loadConversations();
-    };
-    bootstrap();
-  }, []);
+  const [chats, setChats] = useState<InboxRow[]>([]);
+  const [selectedChat, setSelectedChat] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messageText, setMessageText] = useState('');
+  const [userId, setUserId] = useState<number | null>(null);
+  const [inboxLoading, setInboxLoading] = useState(true);
+  const [composeDraft, setComposeDraft] = useState('');
+  const [composeSending, setComposeSending] = useState(false);
 
-  const loadConversations = async () => {
+  const conversationToRecipient = React.useMemo(() => {
+    const m: Record<string, number> = {};
+    chats.forEach((c) => {
+      m[c.id] = c.otherUserId;
+    });
+    return m;
+  }, [chats]);
+
+  const composeWith = route.params?.composeWith as ComposeParams | undefined;
+
+  const loadConversations = useCallback(
+    async (meId: number) => {
+      try {
+        const res = await client.get('/chat/conversations');
+        const data = res.data as Array<{
+          id: number;
+          other_user_id: number;
+          other_display_name?: string | null;
+          last_message_preview?: string | null;
+          last_message_at?: string | null;
+          created_at: string;
+          unread_count?: number;
+        }>;
+        const mapped: InboxRow[] = (data || []).map((c) => {
+          const lastAt = c.last_message_at ? new Date(c.last_message_at) : new Date(c.created_at);
+          return {
+            id: String(c.id),
+            otherUserId: c.other_user_id,
+            name: (c.other_display_name && String(c.other_display_name).trim()) || `Utilisateur #${c.other_user_id}`,
+            lastMessage: c.last_message_preview || '',
+            timestamp: lastAt,
+            unread: typeof c.unread_count === 'number' ? c.unread_count : 0,
+          };
+        });
+        setChats(mapped);
+      } catch (e) {
+        console.error('Erreur de chargement des conversations', e);
+        setChats([]);
+      } finally {
+        setInboxLoading(false);
+      }
+    },
+    [client],
+  );
+
+  const bootstrap = useCallback(async () => {
+    setInboxLoading(true);
     try {
-      const res = await client.get('/chat/conversations');
-      const data = res.data as any[];
-      const map: Record<string, number> = {};
-      const mapped: Chat[] = data.map((c) => {
-        const otherUserId = userId === c.user_one_id ? c.user_two_id : c.user_one_id;
-        map[String(c.id)] = otherUserId;
-        return {
-          id: String(c.id),
-          name: `Utilisateur ${otherUserId}`,
-          lastMessage: '',
-          timestamp: new Date(c.created_at),
-          unread: 0,
-        };
-      });
-      setConversationToRecipient(map);
-      setChats(mapped);
+      const me = await client.get('/auth/me');
+      const id = me.data.id as number;
+      setUserId(id);
+      await loadConversations(id);
     } catch (e) {
-      console.error('Erreur de chargement des conversations', e);
-      setChats([]);
+      console.error('Impossible de récupérer le profil', e);
+      setInboxLoading(false);
     }
-  };
+  }, [client, loadConversations]);
+
+  useEffect(() => {
+    void bootstrap();
+  }, [bootstrap]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (userId != null) {
+        void loadConversations(userId);
+      }
+    }, [userId, loadConversations]),
+  );
+
+  useEffect(() => {
+    if (!selectedChat || userId == null) {
+      setMessages([]);
+      return;
+    }
+    let cancelled = false;
+    setMessagesLoading(true);
+    (async () => {
+      try {
+        await client.post(`/chat/conversations/${selectedChat}/read`).catch(() => {});
+        const res = await client.get(`/chat/messages/${selectedChat}`);
+        const data = res.data as Array<{ id: number; text: string; sender_id: number; created_at: string }>;
+        if (cancelled) return;
+        const mapped: Message[] = data.map((m) => ({
+          id: String(m.id),
+          text: m.text,
+          sender: m.sender_id === userId ? 'me' : 'other',
+          timestamp: new Date(m.created_at),
+        }));
+        setMessages(mapped);
+        if (userId != null) await loadConversations(userId);
+      } catch (e) {
+        console.error('Erreur de chargement des messages', e);
+        if (!cancelled) setMessages([]);
+      } finally {
+        if (!cancelled) setMessagesLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedChat, userId, client, loadConversations]);
 
   const handleSendMessage = () => {
     if (!messageText.trim()) return;
-
-    sendMessage(messageText).catch(() => {});
+    void sendMessage(messageText);
   };
 
   const sendMessage = async (text: string) => {
-    if (!selectedChat || !userId) return;
+    if (!selectedChat || userId == null) return;
     const recipientId = conversationToRecipient[selectedChat];
+    if (recipientId == null) return;
     try {
       const res = await client.post('/chat/send', {
         conversation_id: Number(selectedChat),
         recipient_id: recipientId,
         text,
       });
-      const m = res.data;
+      const m = res.data as { id: number; text: string; created_at: string };
       setMessages((prev) => [
         ...prev,
         {
@@ -107,88 +177,108 @@ export default function ChatScreen() {
         },
       ]);
       setMessageText('');
+      await loadConversations(userId);
     } catch (e) {
-      console.error('Erreur d’envoi du message', e);
+      console.error("Erreur d'envoi du message", e);
     }
   };
 
-  const loadMessages = async (conversationId: string) => {
+  const sendFirstMessageToUser = async () => {
+    if (!composeDraft.trim() || composeWith == null || userId == null) return;
+    if (composeWith.userId === userId) return;
+    setComposeSending(true);
     try {
-      const res = await client.get(`/chat/messages/${conversationId}`);
-      const data = res.data as any[];
-      const mapped: Message[] = data.map((m) => ({
-        id: String(m.id),
-        text: m.text,
-        sender: m.sender_id === userId ? 'me' : 'other',
-        timestamp: new Date(m.created_at),
-      }));
-      setMessages(mapped);
+      const res = await client.post('/chat/send', {
+        recipient_id: composeWith.userId,
+        text: composeDraft.trim(),
+      });
+      const m = res.data as { conversation_id: number };
+      navigation.setParams({ composeWith: undefined });
+      setComposeDraft('');
+      await loadConversations(userId);
+      setSelectedChat(String(m.conversation_id));
     } catch (e) {
-      console.error('Erreur de chargement des messages', e);
-      setMessages([]);
+      console.error('Erreur envoi premier message', e);
+    } finally {
+      setComposeSending(false);
     }
   };
 
   if (selectedChat) {
-    // Vue de conversation
     const chat = chats.find((c) => c.id === selectedChat);
-    if (messages.length === 0) {
-      // Charger messages au premier rendu de la conversation
-      loadMessages(selectedChat);
-    }
     return (
       <KeyboardAvoidingView
         style={styles.container}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
       >
         <View style={styles.chatHeader}>
-          <TouchableOpacity onPress={() => setSelectedChat(null)}>
+          <TouchableOpacity
+            onPress={() => {
+              setSelectedChat(null);
+              setMessages([]);
+            }}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
             <Text style={styles.backButton}>← Retour</Text>
           </TouchableOpacity>
-          <Text style={styles.chatName}>{chat?.name}</Text>
+          <Text style={styles.chatHeaderTitle} numberOfLines={1}>
+            {chat?.name ?? 'Conversation'}
+          </Text>
           <View style={styles.placeholder} />
         </View>
 
-        <FlatList
-          data={messages}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.messagesList}
-          renderItem={({ item }) => (
-            <View
-              style={[
-                styles.messageBubble,
-                item.sender === 'me' ? styles.myMessage : styles.otherMessage,
-              ]}
-            >
-              <Text
+        {messagesLoading ? (
+          <View style={styles.loaderWrap}>
+            <ActivityIndicator size="large" color={colors.primary} />
+          </View>
+        ) : (
+          <FlatList
+            data={messages}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.messagesList}
+            renderItem={({ item }) => (
+              <View
                 style={[
-                  styles.messageText,
-                  item.sender === 'me' ? styles.myMessageText : styles.otherMessageText,
+                  styles.messageBubble,
+                  item.sender === 'me' ? styles.myMessage : styles.otherMessage,
                 ]}
               >
-                {item.text}
-              </Text>
-              <Text style={styles.messageTime}>
-                {item.timestamp.toLocaleTimeString('fr-FR', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </Text>
-            </View>
-          )}
-          ListEmptyComponent={
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyEmoji}>💬</Text>
-              <Text style={styles.emptyText}>Aucun message pour le moment</Text>
-              <Text style={styles.emptySubtext}>Commencez la conversation !</Text>
-            </View>
-          }
-        />
+                <Text
+                  style={[
+                    styles.messageText,
+                    item.sender === 'me' ? styles.myMessageText : styles.otherMessageText,
+                  ]}
+                >
+                  {item.text}
+                </Text>
+                <Text
+                  style={[
+                    styles.messageTime,
+                    item.sender === 'me' ? styles.messageTimeMine : undefined,
+                  ]}
+                >
+                  {item.timestamp.toLocaleTimeString('fr-FR', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </Text>
+              </View>
+            )}
+            ListEmptyComponent={
+              <View style={styles.emptyState}>
+                <Text style={styles.emptyEmoji}>💬</Text>
+                <Text style={styles.emptyText}>Aucun message pour le moment</Text>
+                <Text style={styles.emptySubtext}>Écrivez ci-dessous pour commencer.</Text>
+              </View>
+            }
+          />
+        )}
 
         <View style={styles.inputContainer}>
           <TextInput
             style={styles.input}
-            placeholder="Tapez votre message..."
+            placeholder="Tapez votre message…"
             value={messageText}
             onChangeText={setMessageText}
             multiline
@@ -206,7 +296,6 @@ export default function ChatScreen() {
     );
   }
 
-  // Liste des conversations
   return (
     <View style={styles.container}>
       <View style={styles.header}>
@@ -214,53 +303,120 @@ export default function ChatScreen() {
         <Text style={styles.subtitle}>Communiquez avec la communauté</Text>
       </View>
 
-      <FlatList
-        data={chats}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <TouchableOpacity
-            style={styles.chatItem}
-            onPress={() => setSelectedChat(item.id)}
-            activeOpacity={0.7}
-          >
-            <View style={styles.chatAvatar}>
-              <Text style={styles.chatAvatarText}>{item.name.charAt(0)}</Text>
-            </View>
-            <View style={styles.chatContent}>
-              <View style={styles.chatHeaderRow}>
-                <Text style={styles.chatName}>{item.name}</Text>
-                <Text style={styles.chatTime}>
-                  {item.timestamp.toLocaleTimeString('fr-FR', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
+      {composeWith != null && (
+        <View style={styles.composeBanner}>
+          <Text style={styles.composeTitle}>
+            Message à {(composeWith.displayName && String(composeWith.displayName).trim()) || `utilisateur #${composeWith.userId}`}
+          </Text>
+          <TextInput
+            style={styles.composeInput}
+            placeholder="Votre premier message…"
+            value={composeDraft}
+            onChangeText={setComposeDraft}
+            multiline
+            placeholderTextColor={colors.textTertiary}
+          />
+          <View style={styles.composeActions}>
+            <TouchableOpacity
+              style={styles.composeSecondary}
+              onPress={() => {
+                navigation.setParams({ composeWith: undefined });
+                setComposeDraft('');
+              }}
+            >
+              <Text style={styles.composeSecondaryText}>Annuler</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.composePrimary,
+                styles.composePrimarySpacer,
+                (!composeDraft.trim() || composeSending) && styles.sendButtonDisabled,
+              ]}
+              onPress={() => void sendFirstMessageToUser()}
+              disabled={!composeDraft.trim() || composeSending}
+            >
+              <Text style={styles.composePrimaryText}>{composeSending ? 'Envoi…' : 'Envoyer'}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {inboxLoading ? (
+        <View style={styles.loaderWrap}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={styles.loaderLabel}>Chargement des conversations…</Text>
+        </View>
+      ) : (
+        <FlatList
+          data={chats}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.listContent}
+          renderItem={({ item }) => (
+            <TouchableOpacity
+              style={styles.chatItem}
+              onPress={() => setSelectedChat(item.id)}
+              activeOpacity={0.7}
+            >
+              <View style={styles.chatAvatar}>
+                <Text style={styles.chatAvatarText}>{item.name.charAt(0).toUpperCase()}</Text>
+              </View>
+              <View style={styles.chatContent}>
+                <View style={styles.chatHeaderRow}>
+                  <Text style={styles.chatName} numberOfLines={1}>
+                    {item.name}
+                  </Text>
+                  <Text style={styles.chatTime}>
+                    {item.timestamp.toLocaleString('fr-FR', {
+                      day: 'numeric',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </Text>
+                </View>
+                <Text style={styles.chatLastMessage} numberOfLines={2}>
+                  {item.lastMessage || '—'}
                 </Text>
               </View>
-              <Text style={styles.chatLastMessage} numberOfLines={1}>
-                {item.lastMessage}
+              {item.unread > 0 && (
+                <View style={styles.unreadBadge}>
+                  <Text style={styles.unreadText}>{item.unread > 9 ? '9+' : item.unread}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          )}
+          ListEmptyComponent={
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyEmoji}>💬</Text>
+              <Text style={styles.emptyText}>Aucune conversation</Text>
+              <Text style={styles.emptySubtext}>
+                Découvrez des personnes proches avec une humeur compatible, puis envoyez un message.
               </Text>
+              <TouchableOpacity
+                style={styles.primaryCta}
+                onPress={() => navigation.navigate('Suggestions')}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.primaryCtaText}>Découvrir des personnes</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.secondaryCta}
+                onPress={() => navigation.navigate('Mood')}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.secondaryCtaText}>Partager mon humeur</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.secondaryCta}
+                onPress={() => navigation.navigate('Place')}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.secondaryCtaText}>Lieux & carte</Text>
+              </TouchableOpacity>
             </View>
-            {item.unread > 0 && (
-              <View style={styles.unreadBadge}>
-                <Text style={styles.unreadText}>{item.unread}</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-        )}
-        ListEmptyComponent={
-          <View style={styles.emptyState}>
-            <Image 
-              source={require('../../assets/images/chat/Message.jpeg')}
-              style={styles.emptyStateImage}
-              resizeMode="contain"
-            />
-            <Text style={styles.emptyText}>Aucune conversation</Text>
-            <Text style={styles.emptySubtext}>
-              Commencez à discuter avec des membres de la communauté
-            </Text>
-          </View>
-        }
-      />
+          }
+        />
+      )}
       <BottomTabNavigator />
     </View>
   );
@@ -287,6 +443,60 @@ const styles = StyleSheet.create({
     ...typography.body,
     color: colors.textSecondary,
   },
+  listContent: {
+    flexGrow: 1,
+    paddingBottom: 100,
+  },
+  composeBanner: {
+    margin: spacing.md,
+    padding: spacing.md,
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    ...shadows.sm,
+  },
+  composeTitle: {
+    ...typography.bodyBold,
+    color: colors.text,
+    marginBottom: spacing.sm,
+  },
+  composeInput: {
+    backgroundColor: colors.bgSecondary,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    minHeight: 72,
+    maxHeight: 120,
+    ...typography.body,
+    color: colors.text,
+    marginBottom: spacing.sm,
+  },
+  composeActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
+  composePrimarySpacer: {
+    marginLeft: spacing.sm,
+  },
+  composeSecondary: {
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+  },
+  composeSecondaryText: {
+    ...typography.body,
+    color: colors.textSecondary,
+  },
+  composePrimary: {
+    backgroundColor: colors.primary,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.md,
+  },
+  composePrimaryText: {
+    ...typography.bodyBold,
+    color: colors.textInverse,
+  },
   chatItem: {
     flexDirection: 'row',
     padding: spacing.md,
@@ -310,15 +520,24 @@ const styles = StyleSheet.create({
   },
   chatContent: {
     flex: 1,
+    minWidth: 0,
   },
   chatHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginBottom: spacing.xs,
+    gap: spacing.sm,
   },
   chatName: {
     ...typography.bodyBold,
     color: colors.text,
+    flex: 1,
+  },
+  chatHeaderTitle: {
+    ...typography.bodyBold,
+    color: colors.text,
+    flex: 1,
+    textAlign: 'center',
   },
   chatTime: {
     ...typography.small,
@@ -329,9 +548,10 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   unreadBadge: {
-    width: 24,
+    minWidth: 24,
     height: 24,
     borderRadius: 12,
+    paddingHorizontal: 6,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
@@ -340,12 +560,13 @@ const styles = StyleSheet.create({
   unreadText: {
     ...typography.smallBold,
     color: colors.textInverse,
-    fontSize: 10,
+    fontSize: 11,
   },
   chatHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: spacing.md,
+    paddingTop: spacing.lg,
     backgroundColor: colors.card,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
@@ -356,13 +577,15 @@ const styles = StyleSheet.create({
     marginRight: spacing.md,
   },
   placeholder: {
-    width: 60,
+    width: 72,
   },
   messagesList: {
     padding: spacing.md,
+    paddingBottom: spacing.xl,
+    flexGrow: 1,
   },
   messageBubble: {
-    maxWidth: '75%',
+    maxWidth: '80%',
     padding: spacing.md,
     borderRadius: radius.md,
     marginBottom: spacing.sm,
@@ -390,6 +613,9 @@ const styles = StyleSheet.create({
     color: colors.textTertiary,
     alignSelf: 'flex-end',
   },
+  messageTimeMine: {
+    color: 'rgba(255,255,255,0.85)',
+  },
   inputContainer: {
     flexDirection: 'row',
     padding: spacing.md,
@@ -403,51 +629,85 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bgSecondary,
     borderRadius: radius.md,
     padding: spacing.md,
-    maxHeight: 100,
+    maxHeight: 120,
     ...typography.body,
     color: colors.text,
     marginRight: spacing.sm,
   },
   sendButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   sendButtonDisabled: {
-    opacity: 0.5,
+    opacity: 0.45,
   },
   sendIcon: {
     fontSize: 20,
   },
   emptyState: {
-    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: spacing.xl * 2,
-  },
-  emptyStateImage: {
-    width: 200,
-    height: 200,
-    marginBottom: spacing.md,
-    opacity: 0.7,
+    paddingHorizontal: spacing.lg,
   },
   emptyEmoji: {
-    fontSize: 64,
+    fontSize: 56,
     marginBottom: spacing.md,
   },
   emptyText: {
     ...typography.h4,
     color: colors.text,
     marginBottom: spacing.xs,
+    textAlign: 'center',
   },
   emptySubtext: {
     ...typography.body,
     color: colors.textSecondary,
     textAlign: 'center',
+    marginBottom: spacing.lg,
+    lineHeight: 22,
+  },
+  primaryCta: {
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
     paddingHorizontal: spacing.xl,
+    minWidth: '88%',
+    alignItems: 'center',
+    marginBottom: spacing.sm,
+    ...shadows.sm,
+  },
+  primaryCtaText: {
+    ...typography.bodyBold,
+    color: colors.textInverse,
+  },
+  secondaryCta: {
+    borderWidth: 2,
+    borderColor: colors.primary,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xl,
+    minWidth: '88%',
+    alignItems: 'center',
+    marginBottom: spacing.sm,
+  },
+  secondaryCtaText: {
+    ...typography.bodyBold,
+    color: colors.primary,
+  },
+  loaderWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.xl * 2,
+  },
+  loaderLabel: {
+    ...typography.body,
+    color: colors.textSecondary,
+    marginTop: spacing.md,
   },
 });
-

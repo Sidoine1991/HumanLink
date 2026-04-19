@@ -1,18 +1,24 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
-  TextInput,
-  TouchableOpacity,
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  ActivityIndicator,
   Alert,
+  TouchableOpacity,
+  ActivityIndicator,
+  Animated,
+  Dimensions,
 } from 'react-native';
 import { useApi } from '../api';
-import { colors, spacing, radius } from '../ui/theme';
+import { colors, spacing, radius, typography, shadows } from '../ui/theme';
+import Button from '../components/Button';
+import Input from '../components/Input';
+import Card from '../components/Card';
+
+const { width, height } = Dimensions.get('window');
 
 interface RegisterScreenProps {
   navigation: any;
@@ -25,6 +31,12 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  
+  // Animations
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useRef(new Animated.Value(50)).current;
+  const logoAnim = useRef(new Animated.Value(0)).current;
+  const formAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     console.log('📱 RegisterScreen monté');
@@ -32,7 +44,31 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
     if (client) {
       console.log('🔗 Base URL du client:', (client as any).defaults?.baseURL);
     }
-  }, [client]);
+    
+    // Démarrer les animations d'entrée
+    Animated.sequence([
+      Animated.timing(logoAnim, {
+        toValue: 1,
+        duration: 600,
+        useNativeDriver: true,
+      }),
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 800,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 600,
+        useNativeDriver: true,
+      }),
+      Animated.timing(formAnim, {
+        toValue: 1,
+        duration: 500,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [client, logoAnim, fadeAnim, slideAnim, formAnim]);
 
   const validateForm = () => {
     console.log('🔍 Validation du formulaire en cours...');
@@ -173,32 +209,72 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.header}>
-          <Text style={styles.logo}>Créer un compte</Text>
-          <Text style={styles.subtitle}>Rejoignez la communauté HumanLink</Text>
-        </View>
+        {/* Header animé avec logo */}
+        <Animated.View 
+          style={[
+            styles.header,
+            {
+              opacity: logoAnim,
+              transform: [
+                { translateY: slideAnim },
+                { scale: logoAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.8, 1]
+                })}
+              ]
+            }
+          ]}
+        >
+          <View style={styles.logoContainer}>
+            <Text style={styles.logoEmoji}>🤝</Text>
+            <Text style={styles.logo}>HumanLink</Text>
+          </View>
+          <Text style={styles.subtitle}>Rejoignez la communauté</Text>
+        </Animated.View>
 
-        <View style={styles.form}>
-          <View style={styles.inputContainer}>
-            <Text style={styles.label}>Nom complet</Text>
-            <TextInput
-              style={styles.input}
+        {/* Bouton Se connecter en haut */}
+        <Animated.View style={{ opacity: formAnim }}>
+          <TouchableOpacity
+            style={styles.ghostButton}
+            onPress={() => navigation.navigate('Login')}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.ghostButtonText}>Vous avez déjà un compte ? Se connecter</Text>
+          </TouchableOpacity>
+        </Animated.View>
+
+        {/* Formulaire animé */}
+        <Animated.View 
+          style={[
+            styles.cardContainer,
+            {
+              opacity: formAnim,
+              transform: [{ 
+                translateY: formAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [30, 0]
+                })
+              }]
+            }
+          ]}
+        >
+          <Card style={styles.card} elevated>
+            <Text style={styles.cardTitle}>Créer un compte</Text>
+            <Text style={styles.cardSubtitle}>Commencez votre voyage</Text>
+
+            <Input
+              label="Nom complet"
               placeholder="Jean Dupont"
-              placeholderTextColor={colors.textSecondary}
               value={displayName}
               onChangeText={setDisplayName}
               autoCapitalize="words"
               autoComplete="name"
               textContentType="name"
             />
-          </View>
 
-          <View style={styles.inputContainer}>
-            <Text style={styles.label}>Email</Text>
-            <TextInput
-              style={styles.input}
+            <Input
+              label="Email"
               placeholder="votre@email.com"
-              placeholderTextColor={colors.textSecondary}
               value={email}
               onChangeText={setEmail}
               autoCapitalize="none"
@@ -206,30 +282,22 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
               autoComplete="email"
               textContentType="emailAddress"
             />
-          </View>
 
-          <View style={styles.inputContainer}>
-            <Text style={styles.label}>Mot de passe</Text>
-            <TextInput
-              style={styles.input}
+            <Input
+              label="Mot de passe"
               placeholder="••••••••"
-              placeholderTextColor={colors.textSecondary}
               value={password}
               onChangeText={setPassword}
               secureTextEntry
               autoCapitalize="none"
               autoComplete="password-new"
               textContentType="newPassword"
+              helperText="Au moins 6 caractères"
             />
-            <Text style={styles.hint}>Au moins 6 caractères</Text>
-          </View>
 
-          <View style={styles.inputContainer}>
-            <Text style={styles.label}>Confirmer le mot de passe</Text>
-            <TextInput
-              style={styles.input}
+            <Input
+              label="Confirmer le mot de passe"
               placeholder="••••••••"
-              placeholderTextColor={colors.textSecondary}
               value={confirmPassword}
               onChangeText={setConfirmPassword}
               secureTextEntry
@@ -237,37 +305,46 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
               autoComplete="password-new"
               textContentType="newPassword"
             />
-          </View>
 
-          <TouchableOpacity
-            style={[styles.button, loading && styles.buttonDisabled]}
-            onPress={() => {
-              console.log('👆 TouchableOpacity onPress déclenché');
-              handleRegister();
-            }}
-            disabled={loading}
-            activeOpacity={0.7}
-          >
-            {loading ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.buttonText}>Créer mon compte</Text>
-            )}
-          </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.primaryButton,
+                loading && styles.primaryButtonDisabled
+              ]}
+              onPress={handleRegister}
+              disabled={loading}
+              activeOpacity={0.8}
+            >
+              <Animated.View 
+                style={{
+                  transform: [{
+                    scale: loading ? 1 : 1
+                  }]
+                }}
+              >
+                {loading ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.primaryButtonText}>Créer mon compte</Text>
+                )}
+              </Animated.View>
+            </TouchableOpacity>
 
-          <View style={styles.divider}>
-            <View style={styles.dividerLine} />
-            <Text style={styles.dividerText}>ou</Text>
-            <View style={styles.dividerLine} />
-          </View>
+            <View style={styles.divider}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>ou</Text>
+              <View style={styles.dividerLine} />
+            </View>
 
-          <TouchableOpacity
-            style={styles.secondaryButton}
-            onPress={() => navigation.navigate('Login')}
-          >
-            <Text style={styles.secondaryButtonText}>J'ai déjà un compte</Text>
-          </TouchableOpacity>
-        </View>
+            <TouchableOpacity
+              style={styles.outlineButton}
+              onPress={() => navigation.navigate('Login')}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.outlineButtonText}>J'ai déjà un compte</Text>
+            </TouchableOpacity>
+          </Card>
+        </Animated.View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -276,7 +353,7 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.bg,
+    backgroundColor: '#E8F4FD', // Bleu ciel très doux
   },
   scrollContent: {
     flexGrow: 1,
@@ -286,6 +363,14 @@ const styles = StyleSheet.create({
   header: {
     alignItems: 'center',
     marginBottom: spacing.xl,
+  },
+  logoContainer: {
+    alignItems: 'center',
+    marginBottom: spacing.md,
+  },
+  logoEmoji: {
+    fontSize: 60,
+    marginBottom: spacing.sm,
   },
   logo: {
     fontSize: 32,
@@ -299,48 +384,42 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     textAlign: 'center',
   },
-  form: {
-    width: '100%',
-  },
-  inputContainer: {
+  cardContainer: {
     marginBottom: spacing.lg,
   },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
+  card: {
+    marginBottom: spacing.lg,
+  },
+  cardTitle: {
+    ...typography.h2,
     color: colors.text,
     marginBottom: spacing.xs,
   },
-  input: {
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    fontSize: 16,
-    color: colors.text,
-  },
-  hint: {
-    fontSize: 12,
+  cardSubtitle: {
+    ...typography.body,
     color: colors.textSecondary,
-    marginTop: spacing.xs,
+    marginBottom: spacing.lg,
   },
-  button: {
-    backgroundColor: colors.primary,
-    borderRadius: radius.md,
-    padding: spacing.md,
+  primaryButton: {
+    backgroundColor: '#4A90E2', // Bleu très visible
+    borderRadius: 12,
+    padding: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: spacing.md,
-    minHeight: 52,
+    marginTop: 16,
+    marginBottom: 16,
+    minHeight: 56,
+    width: '100%',
+    ...shadows.md,
   },
-  buttonDisabled: {
+  primaryButtonDisabled: {
     opacity: 0.6,
   },
-  buttonText: {
-    color: '#FFFFFF',
+  primaryButtonText: {
+    color: '#FFFFFF', // Texte blanc pour contraste
     fontSize: 16,
     fontWeight: '600',
+    textAlign: 'center',
   },
   divider: {
     flexDirection: 'row',
@@ -353,24 +432,38 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border,
   },
   dividerText: {
-    marginHorizontal: spacing.md,
+    ...typography.caption,
     color: colors.textSecondary,
-    fontSize: 14,
+    marginHorizontal: spacing.md,
   },
-  secondaryButton: {
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: spacing.md,
+  ghostButton: {
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
     alignItems: 'center',
-    minHeight: 52,
-    justifyContent: 'center',
+    marginBottom: spacing.md,
   },
-  secondaryButtonText: {
-    color: colors.primary,
+  ghostButtonText: {
+    ...typography.body,
+    color: '#2563EB',
+    fontWeight: '600',
+    textDecorationLine: 'underline',
+  },
+  outlineButton: {
+    backgroundColor: 'transparent',
+    borderRadius: 12,
+    padding: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#2563EB',
+    minHeight: 56,
+    width: '100%',
+  },
+  outlineButtonText: {
+    color: '#2563EB',
     fontSize: 16,
     fontWeight: '600',
+    textAlign: 'center',
   },
 });
 

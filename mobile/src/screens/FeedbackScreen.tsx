@@ -101,12 +101,13 @@ export default function FeedbackScreen() {
           style={styles.submitButton}
         />
 
-        <Button
-          title="Retour à l'accueil"
+        <TouchableOpacity
+          style={styles.ghostButton}
           onPress={() => navigation.navigate('Home')}
-          variant="ghost"
-          fullWidth
-        />
+          activeOpacity={0.8}
+        >
+          <Text style={styles.ghostButtonText}>Retour à l'accueil</Text>
+        </TouchableOpacity>
       </Card>
     </ScrollView>
   );
@@ -115,7 +116,7 @@ export default function FeedbackScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.bg,
+    backgroundColor: '#E8F4FD', // Bleu ciel très doux
   },
   content: {
     padding: spacing.lg,
@@ -185,5 +186,16 @@ const styles = StyleSheet.create({
   },
   submitButton: {
     marginTop: spacing.md,
+  },
+  ghostButton: {
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+    marginTop: spacing.md,
+  },
+  ghostButtonText: {
+    ...typography.body,
+    color: '#2563EB',
+    fontWeight: '600',
+    textDecorationLine: 'underline',
   },
 });
