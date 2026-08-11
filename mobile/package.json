@@ -21,7 +21,7 @@
     "@react-navigation/native": "^6.1.17",
     "@react-navigation/native-stack": "^6.9.26",
     "axios": "^1.6.7",
-    "expo": "^54.0.23",
+    "expo": "^57.0.12",
     "expo-constants": "~18.0.10",
     "expo-haptics": "~15.0.7",
     "expo-location": "~19.0.7",
